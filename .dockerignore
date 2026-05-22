@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+**/.pnpm-store
+.git
+*.log
+.env
+.DS_Store

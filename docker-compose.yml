@@ -1,0 +1,104 @@
+# One-command setup:  cp .env.example .env  &&  docker compose up --build
+# UI on http://localhost:8088
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-llm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-llm}
+      POSTGRES_DB: ${POSTGRES_DB:-llm_logs}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-llm} -d ${POSTGRES_DB:-llm_logs}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  ingestion:
+    build:
+      context: .
+      dockerfile: services/ingestion/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-llm}:${POSTGRES_PASSWORD:-llm}@postgres:5432/${POSTGRES_DB:-llm_logs}
+      REDIS_URL: redis://redis:6379
+      INGESTION_PORT: 8081
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  consumer:
+    build:
+      context: .
+      dockerfile: services/consumer/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-llm}:${POSTGRES_PASSWORD:-llm}@postgres:5432/${POSTGRES_DB:-llm_logs}
+      REDIS_URL: redis://redis:6379
+      CONSUMER_PORT: 8082
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  chatbot-api:
+    build:
+      context: .
+      dockerfile: services/chatbot-api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-llm}:${POSTGRES_PASSWORD:-llm}@postgres:5432/${POSTGRES_DB:-llm_logs}
+      INGESTION_URL: http://ingestion:8081
+      CHATBOT_PORT: 8080
+      DEFAULT_PROVIDER: ${DEFAULT_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      REDACT_PII: ${REDACT_PII:-true}
+      CONTEXT_WINDOW: ${CONTEXT_WINDOW:-10}
+      PREVIEW_MAX_CHARS: ${PREVIEW_MAX_CHARS:-500}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ingestion:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    ports:
+      - "8088:80"
+    depends_on:
+      - chatbot-api
+      - ingestion
+
+volumes:
+  pgdata:

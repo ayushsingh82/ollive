@@ -1,0 +1,21 @@
+{
+  "name": "llm-inference-logging",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight inference logging and ingestion system for an LLM chatbot",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel run dev",
+    "dev:api": "pnpm --filter @llm/chatbot-api run dev",
+    "dev:ingestion": "pnpm --filter @llm/ingestion run dev",
+    "dev:web": "pnpm --filter @llm/web run dev",
+    "typecheck": "pnpm -r run typecheck",
+    "up": "docker compose up --build",
+    "down": "docker compose down -v"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

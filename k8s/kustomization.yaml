@@ -1,0 +1,52 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: llm-logging
+
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - redis.yaml
+  - ingestion.yaml
+  - consumer.yaml
+  - chatbot-api.yaml
+  - web.yaml
+  - ingress.yaml
+
+# Stable names (no hash suffix) so the Deployments can reference them directly.
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  # Postgres schema, mounted into the postgres init dir.
+  # init.sql is a copy of ../db/init.sql (kustomize can't read above its root);
+  # k8s/deploy-kind.sh refreshes it before applying.
+  - name: db-init
+    files:
+      - init.sql
+  # Non-secret application config, injected via envFrom.
+  - name: app-config
+    literals:
+      - DEFAULT_PROVIDER=mock
+      - GEMINI_MODEL=gemini-2.0-flash
+      - DEEPSEEK_MODEL=deepseek-chat
+      - DATABASE_URL=postgres://llm:llm@postgres:5432/llm_logs
+      - REDIS_URL=redis://redis:6379
+      - INGESTION_URL=http://ingestion:8081
+      - CHATBOT_PORT=8080
+      - INGESTION_PORT=8081
+      - CONSUMER_PORT=8082
+      - REDACT_PII=true
+      - CONTEXT_WINDOW=10
+      - PREVIEW_MAX_CHARS=500
+      - POSTGRES_USER=llm
+      - POSTGRES_DB=llm_logs
+
+secretGenerator:
+  # Secrets injected via envFrom. Fill in keys to use real providers; leave the
+  # provider keys blank to run on the built-in `mock` provider (DEFAULT_PROVIDER=mock).
+  - name: app-secrets
+    literals:
+      - POSTGRES_PASSWORD=llm
+      - GEMINI_API_KEY=
+      - DEEPSEEK_API_KEY=

@@ -1,0 +1,24 @@
+# Routes everything to the web pod, which serves the SPA and reverse-proxies
+# /api -> chatbot-api and /ingest-api -> ingestion (see web/nginx.conf).
+# Requires an ingress controller (e.g. ingress-nginx). On kind:
+#   kubectl apply -f https://ketch.io/.../ingress-nginx/...   (see k8s/README.md)
+# If you don't want an ingress controller, just port-forward the web service:
+#   kubectl -n llm-logging port-forward svc/web 8088:80
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: llm-logging
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off" # keep SSE streaming responsive
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80

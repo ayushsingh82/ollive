@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { api, streamChat, type InferenceMeta, type Message } from '../api.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, streamChat, type InferenceMeta, type Message, type ProvidersResponse } from '../api.js';
 
 interface Props {
   conversationId: string | null;
-  providers: { default: string; providers: string[]; models: Record<string, string> };
+  providers: ProvidersResponse;
   onActivity: () => void;
   onNew: () => void;
 }
@@ -12,9 +12,30 @@ export function ChatPanel({ conversationId, providers, onActivity, onNew }: Prop
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [provider, setProvider] = useState(providers.default);
+  const [provider, setProvider] = useState('');
+  const [model, setModel] = useState('');
   const ctrlRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Pick a sensible default: the server default if usable, else first available.
+  const pickProvider = useMemo(() => {
+    const list = providers.providers;
+    const isUsable = (id: string) => list.find((p) => p.id === id)?.available;
+    if (isUsable(providers.default)) return providers.default;
+    return list.find((p) => p.available)?.id ?? providers.default;
+  }, [providers]);
+
+  const currentModels = providers.providers.find((p) => p.id === provider)?.models ?? [];
+  const currentAvailable = providers.providers.find((p) => p.id === provider)?.available ?? false;
+
+  // initialise provider + model once the catalog loads
+  useEffect(() => {
+    if (!provider && pickProvider) {
+      setProvider(pickProvider);
+      const m = providers.providers.find((p) => p.id === pickProvider)?.models ?? [];
+      setModel(m[0] ?? '');
+    }
+  }, [pickProvider, provider, providers]);
 
   // load messages when the selected conversation changes
   useEffect(() => {
@@ -24,13 +45,18 @@ export function ChatPanel({ conversationId, providers, onActivity, onNew }: Prop
     }
     api.getConversation(conversationId).then(({ conversation, messages }) => {
       setMessages(messages.filter((m) => m.role !== 'system'));
-      if (conversation.provider) setProvider(conversation.provider);
+      // restore the conversation's provider only if it's still usable
+      if (conversation.provider && providers.providers.find((p) => p.id === conversation.provider)?.available) {
+        setProvider(conversation.provider);
+      }
     });
   }, [conversationId]);
 
-  useEffect(() => {
-    setProvider(providers.default);
-  }, [providers.default]);
+  const onProviderChange = (id: string) => {
+    setProvider(id);
+    const m = providers.providers.find((p) => p.id === id)?.models ?? [];
+    setModel(m[0] ?? '');
+  };
 
   // autoscroll
   useEffect(() => {
@@ -45,7 +71,7 @@ export function ChatPanel({ conversationId, providers, onActivity, onNew }: Prop
 
   const send = () => {
     const content = input.trim();
-    if (!content || !conversationId || streaming) return;
+    if (!content || !conversationId || streaming || !currentAvailable) return;
     setInput('');
 
     const userMsg: Message = {
@@ -69,7 +95,7 @@ export function ChatPanel({ conversationId, providers, onActivity, onNew }: Prop
     ctrlRef.current = streamChat(
       conversationId,
       content,
-      { provider, model: providers.models[provider] },
+      { provider, model },
       {
         onDelta: (text) => appendToAssistant(assistantId, text),
         onDone: (m) => {
@@ -130,18 +156,42 @@ export function ChatPanel({ conversationId, providers, onActivity, onNew }: Prop
         ))}
       </div>
 
+      {!currentAvailable && (
+        <div className="provider-warn">
+          ⚠️ <b>{provider}</b> is not in use — API key required. Pick <b>mock</b> to chat, or add a
+          key in <code>.env</code>.
+        </div>
+      )}
       <div className="composer">
-        <select value={provider} onChange={(e) => setProvider(e.target.value)} disabled={streaming}>
-          {providers.providers.length === 0 && <option>{providers.default}</option>}
-          {providers.providers.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
+        <div className="pickers">
+          <select value={provider} onChange={(e) => onProviderChange(e.target.value)} disabled={streaming}>
+            {providers.providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.id}
+                {p.available ? '' : ' — API key required'}
+              </option>
+            ))}
+          </select>
+          <select
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            disabled={streaming}
+            title="Model"
+          >
+            {currentModels.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
         <textarea
           value={input}
-          placeholder="Type a message… (Enter to send, Shift+Enter for newline)"
+          placeholder={
+            currentAvailable
+              ? 'Type a message… (Enter to send, Shift+Enter for newline)'
+              : 'Select an available provider (mock) to start chatting'
+          }
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -149,14 +199,14 @@ export function ChatPanel({ conversationId, providers, onActivity, onNew }: Prop
               send();
             }
           }}
-          disabled={streaming}
+          disabled={streaming || !currentAvailable}
         />
         {streaming ? (
           <button className="danger" onClick={cancel}>
             ◼ Cancel
           </button>
         ) : (
-          <button onClick={send} disabled={!input.trim()}>
+          <button onClick={send} disabled={!input.trim() || !currentAvailable}>
             Send
           </button>
         )}

@@ -12,15 +12,24 @@ app.use(express.json({ limit: '1mb' }));
 
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
-// What the UI uses to populate the provider/model picker.
+// What the UI uses to populate the provider/model picker. Returns the full
+// catalog with an `available` flag (a provider is available only if its API key
+// is configured) so the UI can show unavailable ones as "API key required".
+const PROVIDER_CATALOG: Array<{ id: string; models: string[] }> = [
+  { id: 'gemini', models: ['gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-2.0-flash-lite'] },
+  { id: 'deepseek', models: ['deepseek-chat', 'deepseek-reasoner'] },
+  { id: 'mock', models: ['mock-echo'] },
+];
+
 app.get('/v1/providers', (_req, res) => {
+  const available = new Set(llm.availableProviders());
   res.json({
     default: config.defaultProvider,
-    providers: llm.availableProviders(),
-    models: {
-      gemini: config.gemini.model,
-      deepseek: config.deepseek.model,
-    },
+    providers: PROVIDER_CATALOG.map((p) => ({
+      id: p.id,
+      available: available.has(p.id as never),
+      models: p.models,
+    })),
   });
 });
 

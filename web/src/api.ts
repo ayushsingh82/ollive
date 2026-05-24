@@ -15,6 +15,16 @@ export interface Conversation {
   message_count?: number;
 }
 
+export interface ProviderInfo {
+  id: string;
+  available: boolean;
+  models: string[];
+}
+export interface ProvidersResponse {
+  default: string;
+  providers: ProviderInfo[];
+}
+
 export interface InferenceMeta {
   requestId: string;
   provider: string;
@@ -39,8 +49,7 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 export const api = {
-  providers: () =>
-    fetch(`${CHAT}/v1/providers`).then(json<{ default: string; providers: string[]; models: Record<string, string> }>),
+  providers: () => fetch(`${CHAT}/v1/providers`).then(json<ProvidersResponse>),
 
   listConversations: () =>
     fetch(`${CHAT}/v1/conversations`).then(json<{ conversations: Conversation[] }>),

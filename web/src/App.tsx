@@ -1,20 +1,17 @@
 import { useEffect, useState, useCallback } from 'react';
-import { api, type Conversation } from './api.js';
+import { api, type Conversation, type ProvidersResponse } from './api.js';
 import { ConversationList } from './components/ConversationList.js';
 import { ChatPanel } from './components/ChatPanel.js';
 import { Dashboard } from './components/Dashboard.js';
+import { Docs } from './components/Docs.js';
 
-type Tab = 'chat' | 'dashboard';
+type Tab = 'chat' | 'dashboard' | 'docs';
 
 export function App() {
   const [tab, setTab] = useState<Tab>('chat');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [providers, setProviders] = useState<{ default: string; providers: string[]; models: Record<string, string> }>({
-    default: 'gemini',
-    providers: [],
-    models: {},
-  });
+  const [providers, setProviders] = useState<ProvidersResponse>({ default: 'mock', providers: [] });
   const [health, setHealth] = useState({ chatbot: false, ingestion: false });
 
   const refresh = useCallback(async () => {
@@ -65,6 +62,9 @@ export function App() {
           <div className={`tab ${tab === 'dashboard' ? 'active' : ''}`} onClick={() => setTab('dashboard')}>
             Dashboard
           </div>
+          <div className={`tab ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>
+            Docs
+          </div>
         </div>
       </div>
 
@@ -85,8 +85,10 @@ export function App() {
               onNew={newChat}
             />
           </>
-        ) : (
+        ) : tab === 'dashboard' ? (
           <Dashboard />
+        ) : (
+          <Docs />
         )}
       </div>
     </div>
